@@ -14,7 +14,7 @@
           <span class="brand-mark">SR</span>
           <div class="brand-text">
             <h1>Sight Report 集成控制台</h1>
-            <p>按场景演示：嵌入查看 · 接收事件 · 宿主调用 · 报表发现 · 服务端导出 · 外部数据集</p>
+            <p>按场景演示：嵌入查看 · 接收事件 · 宿主调用 · 报表发现 · 服务端导出 · 外部数据集 · 免登设计器</p>
           </div>
         </div>
         <div class="status-strip">
@@ -117,6 +117,10 @@
         <button class="scene-item" data-scene="staged">
           <span class="scene-num">6</span>
           <span class="scene-text"><strong>外部数据集</strong><em>推数据进报表</em></span>
+        </button>
+        <button class="scene-item" data-scene="designer">
+          <span class="scene-num">7</span>
+          <span class="scene-text"><strong>免登设计器</strong><em>一次性票据 /app-launch</em></span>
         </button>
       </nav>
 
@@ -395,6 +399,57 @@
               <pre id="snippetStaged"></pre>
             </details>
           </article>
+
+          <!-- 场景 7：免登设计器 -->
+          <article class="scene" data-scene-pane="designer">
+            <header class="scene-head">
+              <h2>场景 7 · 免登设计器</h2>
+              <p>
+                后端签发 <strong>30 秒单次有效</strong>启动票据，免登打开作用域受限的报表设计器（隐藏系统管理/用户/数据源等菜单）。
+              </p>
+            </header>
+            <div class="scene-body">
+              <div id="designerCapStatus" class="banner neutral">
+                需在报表系统「三方集成」开启「允许免登进入设计器」并配置授权目录或报表白名单。点下方按钮可探测当前应用配置。
+              </div>
+              <div class="picker-head">
+                <div class="seg" role="tablist" aria-label="打开方式">
+                  <button class="seg-btn active" data-designer-mode="report" role="tab">编辑指定报表</button>
+                  <button class="seg-btn" data-designer-mode="manage" role="tab">进入报表管理</button>
+                </div>
+                <button id="checkCapsBtn" class="secondary small">检测应用权限</button>
+              </div>
+              <div class="field-grid two">
+                <label class="field" id="designerReportField">
+                  <span>reportId</span>
+                  <input id="designerReportMirror" type="text" readonly />
+                </label>
+                <label class="field">
+                  <span>stagedToken（可选）</span>
+                  <input id="designerStagedToken" type="text" placeholder="留空不带；可填场景 6 上传的 token" spellcheck="false" />
+                </label>
+              </div>
+              <div class="row-actions">
+                <button id="openDesignerWindowBtn" class="primary">新窗口打开设计器 <kbd>⌘/Ctrl + ↵</kbd></button>
+                <button id="openDesignerIframeBtn" class="secondary small">在预览区打开</button>
+                <button id="issueDesignerTicketBtn" class="ghost small">仅签发查看票据</button>
+                <button id="fillStagedTokenBtn" class="ghost small" disabled>填入场景 6 token</button>
+                <button id="helpDesignerBtn" class="ghost small">接入说明</button>
+              </div>
+              <p class="scene-tip">
+                票据访问 <code>/app-launch?ticket=...</code> 即消费并从地址栏抹除；托管会话只存当前页签
+                <code>sessionStorage</code>。若配置了 <code>stagedToken</code>，设计器预览会自动预填 <code>_dataIds</code>。
+              </p>
+            </div>
+            <details class="snippet">
+              <summary>对应代码（用当前表单值生成）</summary>
+              <div class="snippet-head">
+                <span>后端签发票据 → 前端拉起设计器</span>
+                <button class="ghost small" data-copy-snippet="snippetDesigner">复制</button>
+              </div>
+              <pre id="snippetDesigner"></pre>
+            </details>
+          </article>
         </section>
 
         <!-- ── 舞台：预览 + 观察窗 ───────────────────────── -->
@@ -482,7 +537,7 @@
           <div class="modal-actions"><button data-close-modal class="ghost small">关闭</button></div>
         </div>
         <div class="modal-body doc">
-          <h3>六个场景对应的接口</h3>
+          <h3>七个场景对应的接口</h3>
           <ul>
             <li><strong>嵌入查看</strong> — <code>embed.html?reportId={id}&amp;_s={signature}</code></li>
             <li><strong>接收事件</strong> — 宿主 <code>window.addEventListener('message', ...)</code></li>
@@ -490,9 +545,10 @@
             <li><strong>报表发现</strong> — <code>/api/embed/report/type-tree</code>、<code>/api/embed/report/tag-list</code></li>
             <li><strong>服务端导出</strong> — <code>/api/embed/export/{pdf|excel|word|csv}</code></li>
             <li><strong>外部数据集</strong> — <code>/api/embed/staged-dataset/set</code>、<code>/clear</code></li>
+            <li><strong>免登设计器</strong> — <code>POST /api/embed/app/designer-ticket</code> → <code>/app-launch?ticket=...</code></li>
           </ul>
 
-          <h3>签名规则（六个场景共用）</h3>
+          <h3>签名规则（七个场景共用）</h3>
           <ul>
             <li>签名内容：<code>appId | account | userName | reportId | expireAt</code>（竖线连接）</li>
             <li>算法：<code>HMAC-SHA256(签名内容, appSecret)</code>，输出十六进制</li>
@@ -505,6 +561,7 @@
             <li>查看报表：建议绑定具体 reportId</li>
             <li>报表发现：通常留空，返回应用白名单范围内全部结果</li>
             <li>服务端导出：必须与请求参数 <code>fileId</code> 完全一致，不可留空</li>
+            <li>免登设计器：编辑指定报表时绑定该 <code>reportId</code>；进入报表管理页时留空</li>
           </ul>
 
           <h3>务必注意</h3>
@@ -592,6 +649,52 @@
             <li>一次请求可传多个数据集，共享一个 token；每次 <code>/set</code> 生成新 token，不支持追加</li>
             <li>数据默认保留 <strong>24 小时</strong>，payload 上限 <strong>5 MB</strong></li>
             <li>报表设计时需先创建「外部数据集」并定义字段结构</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 弹窗：免登设计器说明 ───────────────────────── -->
+    <div id="designerHelpModal" class="modal-backdrop" hidden>
+      <div class="modal">
+        <div class="modal-head">
+          <h2>免登设计器 — 接入说明</h2>
+          <div class="modal-actions"><button data-close-modal class="ghost small">关闭</button></div>
+        </div>
+        <div class="modal-body doc">
+          <h3>前置条件（系统管理 → 三方集成）</h3>
+          <ul>
+            <li>开启应用开关 <strong>「允许免登进入设计器」</strong>（<code>allowDesignerSso</code>）</li>
+            <li>至少配置 <strong>「授权目录」</strong> 或 <strong>「报表白名单」</strong> 之一（两者均为空时出于安全隔离会拒绝签发）</li>
+            <li>如需限制 SQL/脚本数据源、仅允许使用外部推送数据集（staged），可关闭「允许编辑 SQL/脚本数据集」</li>
+          </ul>
+
+          <h3>调用流程</h3>
+          <ol>
+            <li><strong>第三方后端签发</strong> — 用当前操作人 <code>account</code> / <code>userName</code> 生成签名，调 <code>POST /api/embed/app/designer-ticket</code>，拿到 <code>launchPath</code>（<code>/app-launch?ticket=st_...</code>）</li>
+            <li><strong>宿主前端拉起</strong> — 使用 <code>SightReportEmbed.openDesigner({ target: 'window', getLaunchUrl })</code> 打开 <code>{baseUrl}{launchPath}</code></li>
+            <li><strong>自动换会话</strong> — <code>/app-launch</code> 页挂载后立即从地址栏抹除 <code>ticket</code>，调用 <code>designer-exchange</code> 写入当前页签 <code>sessionStorage</code>，并跳转 <code>/report-design/{reportId}</code> 或 <code>/report-management</code></li>
+          </ol>
+
+          <h3>请求与响应</h3>
+          <pre class="code">POST /api/embed/app/designer-ticket
+{
+  "signature": "&lt;签名 token&gt;",
+  "reportId": "rpt_sales",       // 可选；留空则进入受限报表管理页
+  "stagedToken": "a1b2c3d4"      // 可选；带入后设计器预览会自动预填 _dataIds
+}
+
+→ { "code": 0, "data": {
+      "ticket": "st_...",
+      "launchPath": "/app-launch?ticket=st_...",
+      "expiresInSeconds": 30
+    } }</pre>
+
+          <h3>安全边界</h3>
+          <ul>
+            <li>票据 <strong>30 秒内单次有效</strong>，一旦打开即被消费，不可缓存或重复打开</li>
+            <li>推荐用 <code>target: 'window'</code>（新页签）；会话仅存于该页签 <code>sessionStorage</code>，不干扰其他页签登录态</li>
+            <li>托管设计器会自动隐藏系统管理、用户权限、数据源配置等菜单，且只允许读写授权范围内的报表</li>
           </ul>
         </div>
       </div>

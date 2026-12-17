@@ -402,5 +402,159 @@
     return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   }
 
-  return { mount: mount, connect: connect, encodeToolbarButtons: encodeToolbarButtons, PROTOCOL: PROTOCOL }
+  function resolveLaunchUrl(result) {
+    var url = typeof result === 'string' ? result : result && result.launchUrl
+    if (typeof url !== 'string' || !url.trim()) {
+      throw new Error('未返回有效的免登设计器 launchUrl')
+    }
+    return url.trim()
+  }
+
+  /**
+   * 免登打开受限设计器（一次性 /app-launch?ticket=...，30 秒内单次有效）。
+   *
+   * 推荐 target: 'window'（新窗口/页签打开，会话只存在该页签的 sessionStorage）。
+   * 传 getLaunchUrl 时会先在当前点击手势内同步打开空白页签，拿到票据后再跳转，避免被浏览器拦截弹窗。
+   */
+  function openDesigner(options) {
+    options = options || {}
+    var target = options.target || 'window'
+
+    if (target === 'window') {
+      var windowName = options.windowName || '_blank'
+      var windowFeatures = options.windowFeatures || ''
+
+      if (options.launchUrl) {
+        var directUrl
+        try {
+          directUrl = resolveLaunchUrl(options.launchUrl)
+        } catch (err) {
+          return Promise.reject(err)
+        }
+        var directWin = window.open(directUrl, windowName, windowFeatures)
+        if (directWin) {
+          try {
+            directWin.opener = null
+          } catch (e) {
+            /* ignore */
+          }
+        }
+        return Promise.resolve({ launchUrl: directUrl, window: directWin || null, blocked: !directWin })
+      }
+
+      if (typeof options.getLaunchUrl !== 'function') {
+        return Promise.reject(new Error('必须提供 launchUrl 或 getLaunchUrl'))
+      }
+
+      // 在用户点击手势内同步开空白页签，防止异步取票后被浏览器的弹窗拦截器拦下
+      var popup = window.open('about:blank', windowName, windowFeatures)
+      if (popup) {
+        try {
+          popup.opener = null
+        } catch (e2) {
+          /* ignore */
+        }
+      }
+
+      return Promise.resolve()
+        .then(function () {
+          return options.getLaunchUrl()
+        })
+        .then(
+          function (result) {
+            var url = resolveLaunchUrl(result)
+            if (popup && !popup.closed) {
+              try {
+                popup.opener = null
+                popup.location.href = url
+              } catch (e3) {
+                popup = window.open(url, windowName, windowFeatures)
+              }
+            } else {
+              popup = window.open(url, windowName, windowFeatures)
+              if (popup) {
+                try {
+                  popup.opener = null
+                } catch (e4) {
+                  /* ignore */
+                }
+              }
+            }
+            return { launchUrl: url, window: popup || null, blocked: !popup }
+          },
+          function (err) {
+            if (popup && !popup.closed) {
+              try {
+                popup.close()
+              } catch (e5) {
+                /* ignore */
+              }
+            }
+            throw err
+          }
+        )
+    }
+
+    if (target === 'iframe') {
+      var iframe = options.iframe || null
+      var ownsIframe = false
+      if (!iframe) {
+        if (!options.container) {
+          return Promise.reject(new Error('target="iframe" 时必须提供 container 或 iframe'))
+        }
+        var containerEl =
+          typeof options.container === 'string' ? document.querySelector(options.container) : options.container
+        if (!containerEl) {
+          return Promise.reject(new Error('容器不存在: ' + options.container))
+        }
+        iframe = document.createElement('iframe')
+        iframe.style.width = '100%'
+        iframe.style.height = '100%'
+        iframe.style.border = 'none'
+        iframe.setAttribute('title', 'Sight Report Designer')
+        containerEl.appendChild(iframe)
+        ownsIframe = true
+      }
+
+      var launchPromise
+      if (options.launchUrl) {
+        try {
+          launchPromise = Promise.resolve(resolveLaunchUrl(options.launchUrl))
+        } catch (err2) {
+          return Promise.reject(err2)
+        }
+      } else if (typeof options.getLaunchUrl === 'function') {
+        launchPromise = Promise.resolve()
+          .then(function () {
+            return options.getLaunchUrl()
+          })
+          .then(resolveLaunchUrl)
+      } else {
+        return Promise.reject(new Error('必须提供 launchUrl 或 getLaunchUrl'))
+      }
+
+      return launchPromise.then(function (url) {
+        iframe.src = url
+        return {
+          launchUrl: url,
+          iframe: iframe,
+          destroy: function () {
+            if (ownsIframe && iframe.parentNode) {
+              iframe.parentNode.removeChild(iframe)
+            }
+          }
+        }
+      })
+    }
+
+    return Promise.reject(new Error('不支持的 target: ' + target))
+  }
+
+  return {
+    mount: mount,
+    connect: connect,
+    openDesigner: openDesigner,
+    encodeToolbarButtons: encodeToolbarButtons,
+    PROTOCOL: PROTOCOL
+  }
 })

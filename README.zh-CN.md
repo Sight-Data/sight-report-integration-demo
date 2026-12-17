@@ -17,7 +17,7 @@
    ├─ 加载报表  ─────────────────────────────────────────────────▶  校验签名并渲染
    ├─ 收事件    ◀────── postMessage: report:loaded / 单元格事件 ─────  报表页面
    └─ 调方法    ─────── postMessage: invoke setParameters ──────▶
-服务端导出 / 外部数据集  ──────▶ 同样的签名 ────────────────────────▶  /api/embed/*
+服务端导出 / 外部数据集 / 免登设计器票据  ──▶ 同样的签名 ───────▶  /api/embed/*
 ```
 
 ## 目录
@@ -33,6 +33,7 @@
   - [场景四：获取报表列表](#场景四获取报表列表)
   - [场景五：服务端直接导出](#场景五服务端直接导出)
   - [场景六：外部数据集](#场景六外部数据集)
+  - [场景七：免登设计器](#场景七免登设计器)
 - [Demo 后端接口一览](#demo-后端接口一览)
 - [上生产前的检查清单](#上生产前的检查清单)
 - [排查常见问题](#排查常见问题)
@@ -95,7 +96,7 @@ npm start
 
 - 顶部一条**共享上下文**：demo 后端地址、`account` / `userName`、签名有效期、`reportId`、查询参数。
   这些值被所有场景共用，也都会被写进签名。
-- 中间一排**场景页签**，一次只看一个：嵌入查看 → 接收事件 → 宿主调用 → 报表发现 → 服务端导出 → 外部数据集。
+- 中间一排**场景页签**，一次只看一个：嵌入查看 → 接收事件 → 宿主调用 → 报表发现 → 服务端导出 → 外部数据集 → 免登设计器。
   每个场景里是：一句话目标 + 该场景专属字段 + 主操作按钮 + **用当前表单值生成的可复制代码** + 结果。
 - 右侧常驻**报表预览**与**观察窗**（事件日志 / 调用结果 / embed URL / 发现结果 / 请求日志）。
   用横向页签而不是侧边栏，是为了把宽度尽量留给报表预览——小屏笔记本上也够用。
@@ -113,6 +114,7 @@ backend-node/                 后端样例（Express，唯一持有 appSecret �
   src/signature-service.js    ★ 签名算法，40 行，可直接照搬到你的后端
   src/report-url-service.js   ★ 拼签名 URL
   src/staged-dataset-service.js 外部数据集上传 / 清除
+  src/designer-sso-service.js 免登设计器票据签发 / 应用权限查询
   src/index.js                demo 用的 HTTP 接口 + 静态托管
   requests.http               VS Code REST Client 可直接跑的请求集
 frontend-static/              前端控制台（原生 HTML/CSS/JS，无构建）
@@ -486,6 +488,39 @@ POST /api/embed/staged-dataset/set
 - 数据默认保留 **24 小时**，payload 上限 **5 MB**
 - 报表设计时需先创建「外部数据集」并定义字段结构
 
+### 场景七：免登设计器
+
+让业务系统里的用户不登录报表管理台，直接打开**作用域受限的报表设计器**（自动隐藏系统管理、用户权限、数据源配置等菜单，且只允许编辑应用授权范围内的报表）：
+
+1. **前置配置** — 在报表系统 **系统管理 → 三方集成** 编辑应用，开启「允许免登进入设计器」，并至少配置「授权目录」或「报表白名单」之一
+2. **后端换票** — 第三方后端调 `POST /api/embed/app/designer-ticket`（带签名），拿到一次性 `launchPath`（`/app-launch?ticket=st_...`）
+3. **前端拉起** — 调 SDK `SightReportEmbed.openDesigner({ target: 'window', getLaunchUrl })` 打开 `{baseUrl}{launchPath}`
+
+```js
+// ① 后端：签发 30 秒一次性启动票据（reportId 留空则进入受限报表管理页）
+const resp = await fetch(`${baseUrl}/api/embed/app/designer-ticket`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ signature: _s, reportId: 'rpt_sales', stagedToken })
+}).then((r) => r.json())
+
+const launchUrl = `${baseUrl}${resp.data.launchPath}` // /app-launch?ticket=st_...
+
+// ② 前端 SDK：推荐 target: 'window'（点击手势内同步开空白页签，避免拦截弹窗）
+await SightReportEmbed.openDesigner({
+  target: 'window',
+  getLaunchUrl: () =>
+    fetch('/my-backend/designer-launch-url', { method: 'POST' })
+      .then((r) => r.json())
+      .then((d) => d.launchUrl)
+})
+```
+
+- **30 秒单次有效**：打开 `{launchUrl}` 后 `/app-launch` 页会立即从地址栏抹除 `ticket`，换取受限会话并跳转 `/report-design/{reportId}`（或 `/report-management`）
+- **会话隔离**：托管设计会话仅存于该页签的 `sessionStorage`，不影响同浏览器其他页签的登录态
+- **联动外部数据集**：签票时可选传 `stagedToken`（场景六上传拿到的 token），进入设计器点预览时会自动预填 `_dataIds`
+- **能力探测**：可通过 `GET /api/embed/app/capabilities?_s={signature}` 查看应用是否开启 `designerSso`、`sqlDataset` 及授权目录列表
+
 ## Demo 后端接口一览
 
 这些是**样例后端自己的**接口（前端控制台在调），不是报表系统的对外契约。
@@ -502,6 +537,8 @@ POST /api/embed/staged-dataset/set
 | POST | `/api/demo/staged-dataset/set` | 上传外部数据集 |
 | POST | `/api/demo/staged-dataset/clear` | 按 token 清除 |
 | POST | `/api/demo/staged-dataset/embed-url` | 生成带 `_dataIds` 的嵌入 URL |
+| GET | `/api/demo/app/capabilities` | 探测应用权限与授权目录 |
+| POST | `/api/demo/designer-ticket` | 签发免登设计器一次性启动票据 |
 | GET | `/demo/` | 托管前端控制台 |
 
 字段级说明见 [`backend-node/README.md`](./backend-node/README.md)，
@@ -515,6 +552,7 @@ POST /api/embed/staged-dataset/set
 - [ ] 报表系统里配置了「报表白名单」，限定该应用能访问的报表范围
 - [ ] `account` 用的是第三方系统真实登录人，不是写死的共享账号
 - [ ] 服务端导出的签名 `reportId` 与 `fileId` 一致，且没留空
+- [ ] 使用免登设计器时已配置「授权目录」或「报表白名单」，且启动票据随用随签、30 秒内单次消费
 - [ ] 这个 demo 后端本身不上生产——把签名逻辑搬进你自己的后端
 
 完整联调清单见 [`docs/integration-checklist.md`](./docs/integration-checklist.md)。
@@ -531,6 +569,7 @@ POST /api/embed/staged-dataset/set
 | 导出失败 | 签名 `reportId` 与 `fileId` 不一致，或 `parameters` 不是合法 JSON |
 | 收不到 `report:query` 等事件 | 过程性事件必须先 `subscribe`；`report:loaded` 是零配置的 |
 | 收不到任何事件 | `event.origin` 校验写错了报表系统地址 |
+| 免登设计器签票 / 进入失败 | 应用未开「允许免登进入设计器」、未配授权目录或白名单、或 30 秒一次性票据已过期 / 被重复打开 |
 
 ## 许可
 

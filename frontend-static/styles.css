@@ -1196,6 +1196,10 @@ code {
     grid-template-columns: 372px minmax(0, 1fr);
   }
 
+  .scene-item {
+    padding: 7px 9px;
+  }
+
   /* 页签挤不下时先丢掉副标题，只留编号 + 标题 */
   .scene-text em {
     display: none;

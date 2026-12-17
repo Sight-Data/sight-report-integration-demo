@@ -15,6 +15,7 @@ const { createSignedUrl } = require('./report-url-service')
 const { setStagedDatasets, clearStagedDatasets } = require('./staged-dataset-service')
 const { fetchUpstream } = require('./upstream')
 const { normalizeToolbarItems, encodeToolbarButtons } = require('./toolbar-options')
+const { issueDesignerTicket, getAppCapabilities } = require('./designer-sso-service')
 
 const app = express()
 const frontendStaticDir = path.resolve(__dirname, '../../frontend-static')
@@ -364,6 +365,54 @@ app.post('/api/demo/staged-dataset/embed-url', (request, response, next) => {
     }
 
     response.json(buildEmbedResponse(body))
+  } catch (error) {
+    next(error)
+  }
+})
+
+// ── Designer SSO ────────────────────────────────────────────
+
+app.get('/api/demo/app/capabilities', async (request, response, next) => {
+  try {
+    const context = getSignedRequestContext(request.query, '')
+    const data = await getAppCapabilities({
+      baseUrl: config.baseUrl,
+      appId: config.appId,
+      appSecret: config.appSecret,
+      account: context.account,
+      userName: context.userName,
+      expireAt: context.expireAt,
+      timeoutMs: config.upstreamTimeoutMs
+    })
+
+    response.setHeader('Cache-Control', 'no-store')
+    response.json(data)
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.post('/api/demo/designer-ticket', async (request, response, next) => {
+  try {
+    const context = getSignedRequestContext(request.body, '')
+    const reportId = typeof request.body.reportId === 'string' ? request.body.reportId.trim() : ''
+    const stagedToken =
+      typeof request.body.stagedToken === 'string' ? request.body.stagedToken.trim() : ''
+
+    const data = await issueDesignerTicket({
+      baseUrl: config.baseUrl,
+      appId: config.appId,
+      appSecret: config.appSecret,
+      account: context.account,
+      userName: context.userName,
+      reportId,
+      stagedToken,
+      expireAt: context.expireAt,
+      timeoutMs: config.upstreamTimeoutMs
+    })
+
+    response.setHeader('Cache-Control', 'no-store')
+    response.json(data)
   } catch (error) {
     next(error)
   }

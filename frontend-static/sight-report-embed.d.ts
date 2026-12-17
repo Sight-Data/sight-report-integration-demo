@@ -220,4 +220,44 @@ export function mount(container: string | HTMLElement, options: MountOptions): S
 export function connect(iframeEl: HTMLIFrameElement, options?: MountOptions): SightReportInstance
 /** 编码 URL 参数 toolbarButtons（JSON → UTF-8 → base64url） */
 export function encodeToolbarButtons(buttons: ToolbarButton[]): string
+
+/** 后端 `/designer-ticket` 接口返回体或直传 launchUrl 字符串 */
+export type DesignerLaunchUrlInput = string | { launchUrl: string }
+
+export interface OpenDesignerOptions {
+  /** 打开方式：'window'（推荐，独立页签/窗口）或 'iframe' */
+  target?: 'window' | 'iframe'
+  /** 一次性启动地址（30 秒内单次有效，不可缓存） */
+  launchUrl?: DesignerLaunchUrlInput
+  /** 异步获取一次性启动地址；target='window' 时会在点击手势内先开空白页签再跳转，避免拦截 */
+  getLaunchUrl?: () => DesignerLaunchUrlInput | Promise<DesignerLaunchUrlInput>
+  /** target='window' 时的 window.open 名称，默认 '_blank' */
+  windowName?: string
+  /** target='window' 时的 window.open 特性串 */
+  windowFeatures?: string
+  /** target='iframe' 时挂载新 iframe 的容器 */
+  container?: string | HTMLElement
+  /** target='iframe' 时复用的已有 iframe 元素 */
+  iframe?: HTMLIFrameElement
+}
+
+export interface OpenedDesignerWindow {
+  launchUrl: string
+  window: Window | null
+  blocked: boolean
+}
+
+export interface OpenedDesignerIframe {
+  launchUrl: string
+  iframe: HTMLIFrameElement
+  destroy(): void
+}
+
+export function openDesigner(
+  options: OpenDesignerOptions & { target: 'iframe' }
+): Promise<OpenedDesignerIframe>
+export function openDesigner(
+  options: OpenDesignerOptions & { target?: 'window' }
+): Promise<OpenedDesignerWindow>
+
 export const PROTOCOL: 'sight-report'

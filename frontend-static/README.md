@@ -1,7 +1,7 @@
 # Frontend Console (frontend-static)
 
 原生 HTML / CSS / JS，无构建、无依赖。它扮演「第三方宿主页面」，演示完整集成路径：
-向自己的后端要签名 URL → iframe 打开报表 → 收事件 → 调方法 → 外部数据集 → 服务端导出。
+向自己的后端要签名 URL → iframe 打开报表 → 收事件 → 调方法 → 外部数据集 → 服务端导出 → 免登设计器。
 
 Plain HTML/CSS/JS, no build step, no dependencies. It plays the role of a third-party host page.
 
@@ -9,7 +9,7 @@ Plain HTML/CSS/JS, no build step, no dependencies. It plays the role of a third-
 
 | 文件 | 作用 |
 | --- | --- |
-| `sight-report-embed.js` | **宿主 SDK**，零依赖 UMD。封装 `postMessage` 协议（ready / 事件订阅 / invoke），可直接拷进你的项目 |
+| `sight-report-embed.js` | **宿主 SDK**，零依赖 UMD。封装 `postMessage` 协议（ready / 事件订阅 / invoke）与免登设计器拉起（`openDesigner`），可直接拷进你的项目 |
 | `sight-report-embed.d.ts` | SDK 类型声明 |
 | `index.html` | 控制台结构：顶部共享上下文、场景页签（横向）、左侧场景面板、右侧预览 + 观察窗 |
 | `app.js` | 控制台逻辑：场景路由、请求封装、参数编辑器、报表选择、事件处理、SDK 调用、代码片段生成 |
@@ -33,7 +33,7 @@ python3 -m http.server 3020      # 然后打开 http://localhost:3020
 
 ## 控制台里做了什么 / What the console does
 
-按场景组织：一条共享上下文 + 六个场景页签，一次只看一个。
+按场景组织：一条共享上下文 + 七个场景页签，一次只看一个。
 用横向页签而不是侧边导航，是为了把宽度留给报表预览（1180px 以下自动改成上下堆叠）。
 
 | 场景 | 主操作 | 结果去哪看 |
@@ -44,6 +44,7 @@ python3 -m http.server 3020      # 然后打开 http://localhost:3020
 | 4 报表发现 | 加载列表并点选（写回共享 reportId） | 「发现结果」 |
 | 5 服务端导出 | PDF / Excel / Word / CSV | 浏览器下载 + 「请求日志」 |
 | 6 外部数据集 | 上传 → 带 token 预览 → 清除 | 预览 + 「请求日志」 |
+| 7 免登设计器 | 检测应用权限 / 新窗口或预览区打开设计器 / 签发查看票据 | 新页签或预览区 + 「embed URL」 |
 
 其他细节：
 

@@ -35,6 +35,7 @@
 - [ ] 宿主调用面板：`getState`、`setParameters`、`getCellValue` 均返回预期结果；`setZoom` 切换后 `getState().zoom` 随之变化
 - [ ] 服务端导出：PDF / Excel 至少各成功一次，文件能正常打开
 - [ ] （可选）外部数据集：上传拿到 token → 带 token 预览 → 清除
+- [ ] （可选）免登设计器：「检测应用权限」确认开启免登与授权范围，能新窗口免登打开指定报表设计器或受限报表管理页；带 `stagedToken` 进入时预览自动预填 `_dataIds`
 
 ## 4. 安全复核 / Security review
 
@@ -43,6 +44,7 @@
 - [ ] 宿主监听 `message` 同时校验 `event.origin` 与 `data.protocol`
 - [ ] `account` 取的是真实登录人，不是共享账号
 - [ ] 服务端导出的签名 `reportId` 与请求参数 `fileId` 一致且非空
+- [ ] 免登设计器已配置授权目录或白名单，启动票据实时签发且仅单次消费（30 秒过期）
 - [ ] 生产环境不直接跑这个 demo 后端，签名逻辑已搬进接入方自有服务
 
 ## 5. 典型问题 / Typical problems
@@ -57,3 +59,6 @@
 
 **收不到事件**：`report:loaded` / `report:error` / 单元格事件是零配置的，收不到基本是
 `event.origin` 校验写错；`report:query` 等过程性事件必须先 `subscribe`。
+
+**免登设计器打不开**：确认三方应用已开启「允许免登进入设计器」且至少配置了授权目录或报表白名单；
+`/app-launch?ticket=...` 为 30 秒内单次有效，不可刷新或重复打开同一链接。

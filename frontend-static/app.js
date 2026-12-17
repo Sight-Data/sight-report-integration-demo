@@ -11,7 +11,7 @@
   const PROTOCOL = 'sight-report'
   const STORE_KEY = 'sight-report-integration-demo:v3'
 
-  const SCENES = ['embed', 'events', 'invoke', 'discover', 'export', 'staged']
+  const SCENES = ['embed', 'events', 'invoke', 'discover', 'export', 'staged', 'designer']
   /** 每个场景默认想让你看的那个结果面板 */
   const SCENE_INSPECTOR = {
     embed: 'url',
@@ -19,7 +19,8 @@
     invoke: 'invoke',
     discover: 'discovery',
     export: 'requests',
-    staged: 'requests'
+    staged: 'requests',
+    designer: 'url'
   }
 
   const $ = (id) => document.getElementById(id)
@@ -97,6 +98,17 @@
     stagedEmbedBtn: $('stagedEmbedBtn'),
     stagedClearBtn: $('stagedClearBtn'),
 
+    // 场景 7
+    designerCapStatus: $('designerCapStatus'),
+    checkCapsBtn: $('checkCapsBtn'),
+    designerReportField: $('designerReportField'),
+    designerReportMirror: $('designerReportMirror'),
+    designerStagedToken: $('designerStagedToken'),
+    fillStagedTokenBtn: $('fillStagedTokenBtn'),
+    openDesignerWindowBtn: $('openDesignerWindowBtn'),
+    openDesignerIframeBtn: $('openDesignerIframeBtn'),
+    issueDesignerTicketBtn: $('issueDesignerTicketBtn'),
+
     // 舞台
     reportFrame: $('reportFrame'),
     viewerEmpty: $('viewerEmpty'),
@@ -128,6 +140,8 @@
     ],
     paramsAsJson: false,
     discoverMode: 'type-tree',
+    designerMode: 'report',
+    viewerMode: 'idle',
     reports: [],
     stagedToken: null,
     embedUrl: '',
@@ -153,7 +167,8 @@
     'fileType',
     'invokeParams',
     'invokeCellName',
-    'stagedDatasets'
+    'stagedDatasets',
+    'designerStagedToken'
   ]
   const FLAG_FIELDS = [
     'hideToolbar',
@@ -169,7 +184,11 @@
 
   // ── 本地记忆 ──────────────────────────────────────────────
   function saveState() {
-    const snapshot = { params: state.params, discoverMode: state.discoverMode }
+    const snapshot = {
+      params: state.params,
+      discoverMode: state.discoverMode,
+      designerMode: state.designerMode
+    }
     TEXT_FIELDS.forEach((key) => {
       snapshot[key] = el[key].value
     })
@@ -199,6 +218,9 @@
     })
     if (Array.isArray(snapshot.params) && snapshot.params.length) state.params = snapshot.params
     if (snapshot.discoverMode) state.discoverMode = snapshot.discoverMode
+    if (snapshot.designerMode === 'manage' || snapshot.designerMode === 'report') {
+      state.designerMode = snapshot.designerMode
+    }
   }
 
   // ── 输出 ──────────────────────────────────────────────────
@@ -247,8 +269,11 @@
     }
     if (status === 0) return '请求发不出去：确认 demo 后端已启动，且地址填写正确'
     if (status === 400) return `参数不合法：${detail}`
-    if (status === 401 || status === 403) {
-      return `签名被拒（${status}）：检查 appId / appSecret、签名有效期，以及 reportId 是否在应用白名单内。${detail}`
+    if (status === 401) {
+      return `签名被拒（401）：检查 appId / appSecret、签名有效期。${detail}`
+    }
+    if (status === 403) {
+      return `请求被拒（403）：${detail}`
     }
     if (status === 404) return `接口不存在（404）：确认报表系统地址与版本。${detail}`
     if (status >= 500) return `报表系统或 demo 后端出错（${status}）：${detail}`
@@ -325,13 +350,16 @@
   }
 
   function syncSharedMirrors() {
-    el.embedReportMirror.value = el.reportId.value.trim() || '（未选择）'
+    const currentReportId = el.reportId.value.trim() || '（未选择）'
+    el.embedReportMirror.value = currentReportId
+    el.designerReportMirror.value = currentReportId
     const count = collectParameters({ silent: true })
     el.paramCount.textContent = count ? String(Object.keys(count).length) : '!'
     const opened = Boolean(state.embedUrl)
     el.eventsPrereq.classList.toggle('hidden', opened)
     el.invokePrereq.classList.toggle('hidden', opened)
     el.reloadEmbedBtn.disabled = !opened
+    el.fillStagedTokenBtn.disabled = !state.stagedToken
     renderSnippets()
   }
 
@@ -733,10 +761,52 @@
       '  body: JSON.stringify({ signature: _s, token })',
       '})'
     ].join('\n')
+
+    const designerManage = state.designerMode === 'manage'
+    const designerReportId = designerManage ? '' : c.reportId
+    const designerStaged = el.designerStagedToken.value.trim()
+    $('snippetDesigner').textContent = [
+      '// ① 你的后端：用 appSecret 签名，向 Sight Report 换取 30 秒一次性启动票据',
+      SIGN_HELPER,
+      '',
+      "app.post('/my-backend/designer-launch-url', async (req, res) => {",
+      '  const expireAt = Math.floor(Date.now() / 1000) + ' + c.expireMinutes + ' * 60',
+      '  const signature = buildSignature({',
+      '    appId: ' + JSON.stringify(c.appId) + ', appSecret: process.env.SIGHT_REPORT_APP_SECRET,',
+      '    account: ' + JSON.stringify(c.account) + ', userName: ' + JSON.stringify(c.userName) + ',',
+      '    reportId: ' + JSON.stringify(designerReportId) + ', expireAt',
+      '  })',
+      '',
+      '  const resp = await fetch(' + JSON.stringify(c.baseUrl + '/api/embed/app/designer-ticket') + ', {',
+      "    method: 'POST',",
+      "    headers: { 'Content-Type': 'application/json' },",
+      '    body: JSON.stringify({',
+      '      signature,',
+      ...(designerReportId ? ['      reportId: ' + JSON.stringify(designerReportId) + (designerStaged ? ',' : '')] : []),
+      ...(designerStaged ? ['      stagedToken: ' + JSON.stringify(designerStaged)] : []),
+      '    })',
+      '  }).then((r) => r.json())',
+      '  if (resp.code !== 0) return res.status(403).json({ message: resp.message || resp.msg })',
+      '',
+      '  const launchUrl = ' + JSON.stringify(c.baseUrl) + ' + resp.data.launchPath',
+      '  res.setHeader("Cache-Control", "no-store")',
+      '  res.json({ launchUrl, expiresInSeconds: resp.data.expiresInSeconds })',
+      '})',
+      '',
+      '// ② 宿主前端（使用 sight-report-embed.js，推荐新页签打开）',
+      'await SightReportEmbed.openDesigner({',
+      "  target: 'window',",
+      '  getLaunchUrl: () =>',
+      "    fetch('/my-backend/designer-launch-url', { method: 'POST' })",
+      '      .then((r) => r.json())',
+      '      .then((d) => d.launchUrl)',
+      '})'
+    ].join('\n')
   }
 
   // ── 场景 1：嵌入查看 ──────────────────────────────────────
   function applyEmbedUrl(embedUrl) {
+    state.viewerMode = 'embed'
     state.embedUrl = embedUrl
     try {
       state.reportOrigin = new URL(embedUrl).origin
@@ -748,6 +818,7 @@
     el.viewerEmpty.classList.add('hidden')
     el.reportFrame.src = embedUrl
     el.openNewWindowLink.href = embedUrl
+    el.openNewWindowLink.title = ''
     el.openNewWindowLink.classList.remove('disabled')
     setViewerState('loading', '加载中…')
     viewInfo.currentPage = viewInfo.totalPages = viewInfo.activeSheetId = null
@@ -1078,6 +1149,7 @@
     el.stagedClearBtn.disabled = !has
     el.stagedStatus.className = has ? 'banner ok' : 'banner neutral'
     el.stagedStatus.textContent = has ? `token: ${token}（预览时会作为 _dataIds 带上）` : '未上传'
+    syncSharedMirrors()
   }
 
   async function stagedSet() {
@@ -1132,6 +1204,158 @@
     })
     toast('token 已清除', 'ok')
     setStagedToken(null)
+  }
+
+  // ── 场景 7：免登设计器 ────────────────────────────────────
+  function syncDesignerModeUi() {
+    const isManage = state.designerMode === 'manage'
+    el.designerReportField.classList.toggle('hidden', isManage)
+    document.querySelectorAll('.seg-btn[data-designer-mode]').forEach((button) => {
+      button.classList.toggle('active', button.dataset.designerMode === state.designerMode)
+    })
+  }
+
+  function displayDesignerLaunch(data, note) {
+    const lines = [
+      data.launchUrl,
+      '',
+      `# ${note}`,
+      JSON.stringify(
+        {
+          target: data.target,
+          reportId: data.reportId || '(报表管理页)',
+          stagedToken: data.stagedToken || null,
+          expiresInSeconds: data.expiresInSeconds,
+          ticket: data.ticket
+        },
+        null,
+        2
+      )
+    ]
+    el.paneUrl.textContent = lines.join('\n')
+    switchInspector('url')
+  }
+
+  async function requestDesignerTicket() {
+    const requireReportId = state.designerMode === 'report'
+    const context = readContext({ requireReportId })
+    if (!context) {
+      throw new Error(requireReportId ? '请先选择或填写 reportId' : '请填写 account 与 userName')
+    }
+    const stagedToken = el.designerStagedToken.value.trim()
+    return requestJson('/api/demo/designer-ticket', {
+      method: 'POST',
+      body: JSON.stringify({
+        account: context.account,
+        userName: context.userName,
+        expireMinutes: context.expireMinutes,
+        reportId: requireReportId ? context.reportId : '',
+        stagedToken
+      })
+    })
+  }
+
+  async function checkAppCapabilities() {
+    const context = readContext()
+    if (!context) return
+    const search = new URLSearchParams({
+      account: context.account,
+      userName: context.userName,
+      expireMinutes: String(context.expireMinutes)
+    })
+    const data = await requestJson(`/api/demo/app/capabilities?${search.toString()}`)
+    const caps = data.capabilities || {}
+    const dirs = Array.isArray(data.managedDirs) ? data.managedDirs : []
+    const dirNames = dirs.map((d) => d.name || d.id).join('、') || '未配置授权目录'
+    const summary = [
+      `应用 ${data.appName || data.appId}`,
+      `免登设计器：${caps.designerSso ? '已开启' : '未开启'}`,
+      `授权目录：${dirNames}`,
+      `SQL/脚本数据集：${caps.sqlDataset ? '允许' : '禁止'}`,
+      data.serverVersion ? `版本 ${data.serverVersion}` : ''
+    ]
+      .filter(Boolean)
+      .join(' · ')
+
+    if (!caps.designerSso) {
+      el.designerCapStatus.className = 'banner warn'
+      el.designerCapStatus.textContent = `${summary}。请先在系统管理 → 三方集成开启「允许免登进入设计器」。`
+      toast('当前应用未开启免登设计器权限', 'danger')
+      return
+    }
+    el.designerCapStatus.className = 'banner ok'
+    el.designerCapStatus.textContent = summary
+    toast('应用权限检测通过：支持免登设计器', 'ok')
+  }
+
+  async function openDesignerInWindow() {
+    if (!window.SightReportEmbed || typeof window.SightReportEmbed.openDesigner !== 'function') {
+      fail('sight-report-embed.js 未加载 openDesigner')
+      return
+    }
+    let ticketData = null
+    const result = await window.SightReportEmbed.openDesigner({
+      target: 'window',
+      getLaunchUrl: async () => {
+        ticketData = await requestDesignerTicket()
+        displayDesignerLaunch(ticketData, '已在新窗口打开（一次性票据已被消费，请勿重复打开此链接）')
+        return ticketData.launchUrl
+      }
+    })
+    saveState()
+    if (result.blocked) {
+      toast('浏览器拦截了新窗口：请允许弹窗，或 30 秒内复制右下「embed URL」打开', 'danger')
+    } else {
+      toast('已在新窗口打开免登设计器', 'ok')
+    }
+  }
+
+  async function openDesignerInIframe() {
+    if (!window.SightReportEmbed || typeof window.SightReportEmbed.openDesigner !== 'function') {
+      fail('sight-report-embed.js 未加载 openDesigner')
+      return
+    }
+    if (state.sdk) {
+      try {
+        state.sdk.destroy()
+      } catch {
+        /* 忽略 */
+      }
+      state.sdk = null
+    }
+    state.embedUrl = ''
+    state.viewerMode = 'designer'
+    el.openNewWindowLink.href = '#'
+    el.openNewWindowLink.title = '一次性免登票据已由预览 iframe 消费'
+    el.openNewWindowLink.classList.add('disabled')
+    el.viewerEmpty.classList.add('hidden')
+    setViewerState('loading', '正在进入设计器…')
+
+    try {
+      await window.SightReportEmbed.openDesigner({
+        target: 'iframe',
+        iframe: el.reportFrame,
+        getLaunchUrl: async () => {
+          const data = await requestDesignerTicket()
+          displayDesignerLaunch(data, '已在预览 iframe 打开（一次性票据已被消费）')
+          return data.launchUrl
+        }
+      })
+      saveState()
+      syncSharedMirrors()
+      toast('已在预览区加载免登设计器', 'ok')
+    } catch (error) {
+      state.viewerMode = 'idle'
+      setViewerState('error', '进入失败')
+      throw error
+    }
+  }
+
+  async function issueDesignerTicketOnly() {
+    const data = await requestDesignerTicket()
+    displayDesignerLaunch(data, `仅签发未消费（${data.expiresInSeconds || 30} 秒内单次有效）`)
+    saveState()
+    toast(`已签发一次性票据（${data.expiresInSeconds || 30} 秒内单次有效）`, 'ok')
   }
 
   // ── 观察窗 ────────────────────────────────────────────────
@@ -1206,7 +1430,11 @@
     }
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault()
-      openEmbed().catch((error) => fail(error.message))
+      if (state.scene === 'designer') {
+        openDesignerInWindow().catch((error) => fail(error.message))
+      } else {
+        openEmbed().catch((error) => fail(error.message))
+      }
     }
   })
 
@@ -1312,6 +1540,26 @@
   el.stagedEmbedBtn.addEventListener('click', guard(stagedEmbed))
   el.stagedClearBtn.addEventListener('click', guard(stagedClear))
 
+  el.checkCapsBtn.addEventListener('click', guard(checkAppCapabilities))
+  el.openDesignerWindowBtn.addEventListener('click', guard(openDesignerInWindow))
+  el.openDesignerIframeBtn.addEventListener('click', guard(openDesignerInIframe))
+  el.issueDesignerTicketBtn.addEventListener('click', guard(issueDesignerTicketOnly))
+  el.fillStagedTokenBtn.addEventListener('click', () => {
+    if (!state.stagedToken) return
+    el.designerStagedToken.value = state.stagedToken
+    saveState()
+    renderSnippets()
+    toast('已填入场景 6 的外部数据集 token', 'ok')
+  })
+  document.querySelectorAll('.seg-btn[data-designer-mode]').forEach((button) => {
+    button.addEventListener('click', () => {
+      state.designerMode = button.dataset.designerMode === 'manage' ? 'manage' : 'report'
+      syncDesignerModeUi()
+      saveState()
+      renderSnippets()
+    })
+  })
+
   document.querySelectorAll('.tab[data-insp]').forEach((tab) => {
     tab.addEventListener('click', () => switchInspector(tab.dataset.insp))
   })
@@ -1333,11 +1581,16 @@
   $('helpSignatureBtn').addEventListener('click', () => openModal($('signatureHelpModal')))
   $('helpEventsBtn').addEventListener('click', () => openModal($('eventsHelpModal')))
   $('helpStagedBtn').addEventListener('click', () => openModal($('stagedHelpModal')))
+  $('helpDesignerBtn').addEventListener('click', () => openModal($('designerHelpModal')))
 
   el.reportFrame.addEventListener('load', () => {
     if (el.viewerStatus.dataset.state === 'loading') {
-      // 报表内部还要取数，loaded 事件到达前先给个中间态
-      setViewerState('loading', '已加载，等出数…')
+      if (state.viewerMode === 'designer') {
+        setViewerState('ready', '设计器已加载')
+      } else {
+        // 报表内部还要取数，loaded 事件到达前先给个中间态
+        setViewerState('loading', '已加载，等出数…')
+      }
     }
   })
 
@@ -1372,6 +1625,7 @@
   document.querySelectorAll('.seg-btn[data-discover]').forEach((button) => {
     button.classList.toggle('active', button.dataset.discover === state.discoverMode)
   })
+  syncDesignerModeUi()
   switchScene((location.hash || '').replace('#/', ''))
   loadBackendConfig().catch(() => {
     /* 失败详情已经写进 banner 与请求日志 */

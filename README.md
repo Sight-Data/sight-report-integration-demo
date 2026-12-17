@@ -17,7 +17,7 @@ user opens a report  ─────▶     HMAC-SHA256 sign with appSecret
    ├─ render      ───────────────────────────────────────────────▶  verify + render
    ├─ events      ◀──── postMessage: report:loaded / cell events ───  report page
    └─ invoke      ───── postMessage: invoke setParameters ───────▶
-server-side export / staged data ─▶ same signature ───────────────▶  /api/embed/*
+export / staged data / designer SSO  ──▶ same signature ─────────▶  /api/embed/*
 ```
 
 ## Contents
@@ -33,6 +33,7 @@ server-side export / staged data ─▶ same signature ────────�
   - [Scenario 4: discover reports](#scenario-4-discover-reports)
   - [Scenario 5: server-side export](#scenario-5-server-side-export)
   - [Scenario 6: staged (external) datasets](#scenario-6-staged-external-datasets)
+  - [Scenario 7: scoped designer SSO](#scenario-7-scoped-designer-sso)
 - [Demo backend endpoints](#demo-backend-endpoints)
 - [Production checklist](#production-checklist)
 - [Troubleshooting](#troubleshooting)
@@ -102,7 +103,7 @@ integration guide below:
 - A **shared context** bar on top: demo backend URL, `account` / `userName`, signature lifetime,
   `reportId`, query parameters. Every scenario uses these values, and they all go into the signature.
 - A row of **scenario tabs**, one open at a time: embed → events → host invoke → discovery →
-  server-side export → staged datasets. Each one gives you a one-line goal, only the fields that
+  server-side export → staged datasets → scoped designer SSO. Each one gives you a one-line goal, only the fields that
   scenario needs, its main action, **copyable code rendered from your current form values**, and the result.
 - A persistent **report preview** and **inspector** on the right (event log / invoke results /
   embed URL / discovery results / request log). Tabs rather than a sidebar, so the preview keeps
@@ -121,6 +122,7 @@ backend-node/                 backend sample (Express; the only place holding ap
   src/signature-service.js    ★ the signing algorithm — ~40 lines, copy it as-is
   src/report-url-service.js   ★ signed-URL assembly
   src/staged-dataset-service.js staged dataset upload / clear
+  src/designer-sso-service.js scoped designer ticket issuance & capability check
   src/index.js                demo HTTP endpoints + static hosting
   requests.http               ready-to-run requests (VS Code REST Client)
 frontend-static/              frontend console (plain HTML/CSS/JS, no build step)
@@ -508,6 +510,50 @@ POST /api/embed/staged-dataset/set
 - Data is kept for **24 hours** by default, payload limit **5 MB**
 - The report must already define an *external dataset* with its field structure
 
+### Scenario 7: scoped designer SSO
+
+Let users open a **scoped report designer** from your app without logging into the Sight Report
+console (admin, user-management, and datasource menus are hidden, and editing is restricted to the
+app's configured directories / allowlist):
+
+1. **Prerequisites** — in Sight Report **System → Third-party applications**, enable
+   *Allow Designer SSO* (`allowDesignerSso`) and configure at least one *Authorized Directory* or
+   *Report Allowlist*
+2. **Issue ticket (backend)** — call `POST /api/embed/app/designer-ticket` with a signature to get
+   a one-time `launchPath` (`/app-launch?ticket=st_...`)
+3. **Launch (frontend SDK)** — call `SightReportEmbed.openDesigner({ target: 'window', getLaunchUrl })`
+   to open `{baseUrl}{launchPath}`
+
+```js
+// ① Backend: issue a 30-second one-time launch ticket (leave reportId empty for scoped report management)
+const resp = await fetch(`${baseUrl}/api/embed/app/designer-ticket`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ signature: _s, reportId: 'rpt_sales', stagedToken })
+}).then((r) => r.json())
+
+const launchUrl = `${baseUrl}${resp.data.launchPath}` // /app-launch?ticket=st_...
+
+// ② Frontend SDK: target: 'window' is recommended (opens a blank tab synchronously inside the click gesture)
+await SightReportEmbed.openDesigner({
+  target: 'window',
+  getLaunchUrl: () =>
+    fetch('/my-backend/designer-launch-url', { method: 'POST' })
+      .then((r) => r.json())
+      .then((d) => d.launchUrl)
+})
+```
+
+- **30-second single-use ticket**: visiting `{launchUrl}` immediately strips `ticket` from the
+  address bar, exchanges it for a scoped session, and redirects to `/report-design/{reportId}` (or
+  `/report-management`)
+- **Tab-isolated session**: the scoped designer session lives only in that tab's `sessionStorage`
+  and does not overwrite logins in other tabs
+- **Staged dataset preview**: pass an optional `stagedToken` from Scenario 6 when issuing the
+  ticket so designer Preview automatically pre-fills `_dataIds`
+- **Capability probe**: `GET /api/embed/app/capabilities?_s={signature}` returns `designerSso`,
+  `sqlDataset`, and the configured `managedDirs`
+
 ## Demo backend endpoints
 
 These belong to **this sample backend** (what the console calls), not to the report system's
@@ -524,6 +570,8 @@ public contract. Rename them freely in your own project.
 | POST | `/api/demo/staged-dataset/set` | upload staged datasets |
 | POST | `/api/demo/staged-dataset/clear` | clear by token |
 | POST | `/api/demo/staged-dataset/embed-url` | signed embed URL with `_dataIds` injected |
+| GET | `/api/demo/app/capabilities` | probe app capabilities & managed directories |
+| POST | `/api/demo/designer-ticket` | issue a one-time scoped designer launch ticket |
 | GET | `/demo/` | serve the frontend console |
 
 Field-level docs: [`backend-node/README.md`](./backend-node/README.md).
@@ -537,6 +585,7 @@ Runnable requests: [`backend-node/requests.http`](./backend-node/requests.http).
 - [ ] A report allowlist is configured for the application in Sight Report
 - [ ] `account` is the real signed-in user, not a hardcoded shared account
 - [ ] For exports, the signature `reportId` equals `fileId` and is not empty
+- [ ] For designer SSO, authorized directories or report allowlist are configured, and launch tickets are generated on demand and consumed once within 30 seconds
 - [ ] This demo backend does not go to production — move the signing logic into your own service
 
 Full checklist: [`docs/integration-checklist.md`](./docs/integration-checklist.md).
@@ -553,6 +602,7 @@ Full checklist: [`docs/integration-checklist.md`](./docs/integration-checklist.m
 | Export fails | signature `reportId` differs from `fileId`, or `parameters` is not valid JSON |
 | `report:query` never arrives | process events require `subscribe`; only `report:loaded` is zero-config |
 | No events at all | the `event.origin` check uses the wrong report host |
+| Designer SSO fails | *Allow Designer SSO* is disabled, no managed dir/allowlist is configured, or the 30s one-time ticket expired / was opened twice |
 
 ## License
 

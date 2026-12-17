@@ -54,6 +54,7 @@ docker compose up --build
 | `src/report-url-service.js` | 拼签名 URL，处理 `parameters` 序列化与空值省略 |
 | `src/staged-dataset-service.js` | 外部数据集 `set` / `clear` |
 | `src/upstream.js` | 调用报表系统的公共封装：超时、网络错误 / 非 JSON 响应转成 502 / 504 |
+| `src/designer-sso-service.js` | 免登设计器一次性启动票据签发、应用权限探测 |
 | `src/config.js` | 环境变量读取与校验 |
 | `src/index.js` | demo 用的 HTTP 接口、上游可达性探测、静态托管、错误处理 |
 
@@ -153,6 +154,31 @@ docker compose up --build
 ### `POST /api/demo/staged-dataset/embed-url`
 
 同 `/api/demo/embed-url`，但会把 `_dataIds: token` 合并进 `parameters`。
+
+### `GET /api/demo/app/capabilities`
+
+代理 `GET /api/embed/app/capabilities`，返回当前应用的授权目录（`managedDirs`）与能力开关（`designerSso`、`templateManage`、`sqlDataset`、`printReset`）。
+
+- 必填：`account`、`userName`
+- 可选：`expireMinutes`
+
+### `POST /api/demo/designer-ticket`
+
+代理 `POST /api/embed/app/designer-ticket`，签发 **30 秒内单次有效**的免登设计器启动票据。
+
+```json
+{
+  "account": "u1001",
+  "userName": "Zhang San",
+  "reportId": "rpt_sales",
+  "stagedToken": "",
+  "expireMinutes": 10
+}
+```
+
+- `reportId` 留空则生成进入受限报表管理页（`/report-management`）的票据；绑定具体 `reportId` 则直接进入该报表设计器（`/report-design/{reportId}`）
+- `stagedToken` 可选，传入后进入设计器预览时会自动预填 `_dataIds`
+- 响应：`{ "ticket": "st_...", "launchPath": "/app-launch?ticket=...", "launchUrl": "http://...", "expiresInSeconds": 30, "reportId": "rpt_sales", "target": "/report-design/rpt_sales", "stagedToken": "" }`（带 `Cache-Control: no-store`）
 
 ## 说明 / Notes
 

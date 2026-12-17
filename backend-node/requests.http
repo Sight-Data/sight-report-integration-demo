@@ -96,3 +96,31 @@ Content-Type: application/json
   "viewMode": "all",
   "expireMinutes": {{expireMinutes}}
 }
+
+### ── Designer SSO ─────────────────────────────────
+
+### App Capabilities (managed dirs & designerSso flag)
+GET {{backendBaseUrl}}/api/demo/app/capabilities?account={{account}}&userName={{userName}}&expireMinutes={{expireMinutes}}
+
+### Issue Designer Ticket (open specific report designer)
+POST {{backendBaseUrl}}/api/demo/designer-ticket
+Content-Type: application/json
+
+{
+  "account": "{{account}}",
+  "userName": "{{userName}}",
+  "reportId": "{{reportId}}",
+  "stagedToken": "",
+  "expireMinutes": {{expireMinutes}}
+}
+
+### Issue Designer Ticket (open scoped report management)
+POST {{backendBaseUrl}}/api/demo/designer-ticket
+Content-Type: application/json
+
+{
+  "account": "{{account}}",
+  "userName": "{{userName}}",
+  "reportId": "",
+  "expireMinutes": {{expireMinutes}}
+}
